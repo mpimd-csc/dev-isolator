@@ -3,6 +3,7 @@
 ## Contents
 
 - [Addon configuration (`config.<addon>.yaml`)](#addon-configuration-configaddonyaml)
+- [Installing software (`allow_install` and `packages`)](#installing-software-allow_install-and-packages)
 - [Run arguments (`run_arguments`)](#run-arguments-run_arguments)
 
 The configuration of a containerized dev environment lives in the `.devisolator`
@@ -97,6 +98,48 @@ volumes:
      unset variables are left unchanged.
 
 Messages about skipped entries are only shown at the highest verbosity (`-vvv`).
+
+### Installing software (`allow_install` and `packages`)
+
+By default, the container user cannot install software: `apt`/`dnf`/... require
+root, and there is no sudo password to give — neither to an agent driving the
+session nor to the intended user copying the printed commands into
+`config.yaml` by hand. The `allow_install` key of `config.yaml` enables a mode
+in which software can be installed inside the sandbox:
+
+```yaml
+allow_install: true
+```
+
+- The container user gets **passwordless `sudo`**, so software can be installed
+  inside the running container (with `sudo apt install ...` and friends).
+- When a session ends (`shell`, `run`, `opencode`, `claude` or `target`),
+  dev-isolator checks which packages were **installed during that session** and
+  records them in the `packages` section of the project's `config.yaml`, keyed
+  by the OS name (the `ID` of the image's `/etc/os-release`, e.g. `ubuntu`):
+
+  ```yaml
+  packages:
+    ubuntu:
+      - ninja-build
+      - htop
+  ```
+
+- On the next build, the recorded packages are **installed into the image**
+  (one `RUN` block working on `apt`, `dnf`, `zypper` and `pacman` bases), so
+  they survive the session and every future session starts with them.
+- If the project has no `config.yaml` of its own yet (the bundled default is
+  active), it is created in `.devisolator/` on the first sync.
+
+To keep the OS-specific entries from drifting apart, updating the section drops
+every entry but the one of the OS actually being used (KISS: only the OS being
+used is minimally tested). Some packages are named differently per OS; finding
+the matching names for another OS is up to you (best done in a session of that
+OS, which then records the working name itself).
+
+The `packages` section is also honored without `allow_install` — the packages
+are installed at build time, but sessions cannot install anything themselves.
+`allow_install` defaults to `false`, `packages` to an empty mapping.
 
 ### Run arguments (`run_arguments`)
 

@@ -1,0 +1,27 @@
+{#- Template for the passwordless sudo block appended to the base
+    image's Containerfile when ``allow_install`` is enabled in
+    config.yaml.
+
+    Variables:
+    - username: Username usable inside the container.
+
+    Installs sudo when it is missing and grants the container user
+    passwordless sudo, so software can be installed inside the sandbox
+    (see dev_isolator.package_sync).
+-#}
+RUN if ! command -v sudo >/dev/null 2>&1; then \
+        if [ -x /usr/bin/apt ]; then \
+            apt update && apt install --yes sudo ; \
+        elif [ -x /usr/bin/dnf ]; then \
+            dnf install -y sudo ; \
+        elif [ -x /usr/bin/zypper ]; then \
+            zypper --non-interactive install sudo ; \
+        elif [ -x /usr/sbin/pacman ]; then \
+            pacman -Sy --noconfirm sudo ; \
+        else \
+            exit 1; \
+        fi ; \
+    fi
+RUN echo '{{ username }} ALL=(ALL) NOPASSWD: ALL' \
+        > /etc/sudoers.d/{{ username }} && \
+    chmod 0440 /etc/sudoers.d/{{ username }}

@@ -1,0 +1,25 @@
+{#- Template for the package install block appended to the project
+    image's Containerfile when the ``packages`` section of config.yaml
+    declares packages for the OS being used.
+
+    Variables:
+    - packages: List of package names to install.
+    - username: Username usable inside the container.
+
+    The block works on apt, dnf, zypper and pacman based
+    distributions; the final USER switch re-asserts the container
+    user (see dev_isolator.package_sync).
+-#}
+USER root
+RUN if [ -x /usr/bin/apt ]; then \
+        apt update && apt install --yes {{ packages | join(" ") }} ; \
+    elif [ -x /usr/bin/dnf ]; then \
+        dnf install -y {{ packages | join(" ") }} ; \
+    elif [ -x /usr/bin/zypper ]; then \
+        zypper --non-interactive install {{ packages | join(" ") }} ; \
+    elif [ -x /usr/sbin/pacman ]; then \
+        pacman -Sy --noconfirm {{ packages | join(" ") }} ; \
+    else \
+        exit 1; \
+    fi
+USER {{ username }}

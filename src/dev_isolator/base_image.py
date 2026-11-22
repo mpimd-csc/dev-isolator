@@ -134,6 +134,42 @@ def _add_user_template() -> jinja2.Template:
         "add_user.containerfile.jinja2")
 
 
+@lru_cache(maxsize=1)
+def _allow_install_template() -> jinja2.Template:
+    """Return the (cached) jinja2 template for the passwordless sudo
+       block (``allow_install``)."""
+    return _jinja_environment().get_template(
+        "allow_install.containerfile.jinja2")
+
+
+@lru_cache(maxsize=1)
+def _install_packages_template() -> jinja2.Template:
+    """Return the (cached) jinja2 template for the package install
+       block (the ``packages`` section of ``config.yaml``)."""
+    return _jinja_environment().get_template(
+        "install_packages.containerfile.jinja2")
+
+
+def packages_install_content(packages, username=None) -> str:
+    """Return the Containerfile instructions installing ``packages``.
+
+    Renders the ``install_packages.containerfile.jinja2`` template
+    shipped with dev-isolator (see :const:`TEMPLATES_DIR`): a
+    ``USER root`` switch, one ``RUN`` installing the packages with
+    whichever of ``apt``, ``dnf``, ``zypper`` or ``pacman`` is
+    available, and the ``USER`` switch back to the container user.
+
+    :param packages: The package names to install.
+    :param username: Username to re-assert after the install (see
+        :func:`host_username` when ``None``).
+    :returns: The rendered Containerfile content.
+    """
+    if username is None:
+        username = host_username()
+    return _install_packages_template().render(
+        username=username, packages=list(packages))
+
+
 class BaseImage:
     """Build the base image a project image is based upon.
 
@@ -426,4 +462,10 @@ class BaseImage:
             template = _jinja_environment().from_string(
                 addon.read_text(encoding="utf-8"))
             text += render_template(template).rstrip("\n") + "\n"
+        if self.config is not None and self.config.allow_install():
+            dprint(Verbosity.INFO,
+                   "Appending passwordless sudo block (allow_install)")
+            text += ("\n\n# --- appended: allow_install "
+                     "(passwordless sudo) ---\n")
+            text += render_template(_allow_install_template())
         return text
