@@ -6,18 +6,20 @@ blocks.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+import dev_isolator.package_sync as package_sync
 from dev_isolator.base_image import BaseImage, packages_install_content
 from dev_isolator.config import Configuration
 from dev_isolator.constants import (ADDON_DIR, BUNDLE_DIR, CONFIG_FILE_NAME,
                                     CONFIG_VERSION, DEV_ISOLATOR_DIR)
 from dev_isolator.package_sync import (container_os_name,
+                                       image_os_name,
                                        installed_packages,
-                                       os_name_from_image,
                                        project_config_file,
                                        snapshot_installed_packages,
                                        sync_installed_packages,
@@ -106,25 +108,50 @@ class TestConfigPackages:
             config.config_packages()
 
 
-class TestOsNameFromImage:
-    """Test deriving the OS name from an image reference."""
+class TestImageOsName:
+    """Test reading the OS name of an image from its os-release."""
 
-    def test_plain_image_with_tag(self):
-        assert os_name_from_image("ubuntu:26.04") == "ubuntu"
+    def test_id_is_read_from_the_image(self, monkeypatch):
+        container = FakeContainer({
+            "cat /etc/os-release 2>/dev/null || true":
+                (0, b'NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="26.04"\n'),
+        })
 
-    def test_registry_prefixed_image(self):
-        assert (os_name_from_image("docker.io/library/ubuntu:26.04")
-                == "ubuntu")
+        @contextmanager
+        def fake_container(image):
+            assert image == "ubuntu:26.04"
+            yield container
 
-    def test_registry_with_port(self):
-        assert os_name_from_image("localhost:5000/ubuntu:26.04") == "ubuntu"
+        monkeypatch.setattr(package_sync, "short_lived_container",
+                            fake_container)
+        assert image_os_name("ubuntu:26.04") == "ubuntu"
 
-    def test_opensuse_leap(self):
-        assert os_name_from_image("opensuse-leap:16.0") == "opensuse-leap"
+    def test_read_id_is_lowercased(self, monkeypatch):
+        container = FakeContainer({
+            "cat /etc/os-release 2>/dev/null || true":
+                (0, b"ID=Ubuntu\n"),
+        })
 
-    def test_digest_reference(self):
-        assert os_name_from_image(
-            "ubuntu@sha256:abcdef") == "ubuntu"
+        @contextmanager
+        def fake_container(image):
+            yield container
+
+        monkeypatch.setattr(package_sync, "short_lived_container",
+                            fake_container)
+        assert image_os_name("custom-image:1.0") == "ubuntu"
+
+    def test_podman_error_raises_runtime_error(self, monkeypatch):
+        import podman
+
+        @contextmanager
+        def failing_container(image):
+            raise podman.errors.APIError("boom")
+            yield  # pragma: no cover
+
+        monkeypatch.setattr(package_sync, "short_lived_container",
+                            failing_container)
+        with pytest.raises(RuntimeError, match="OS of image"):
+            image_os_name("bogus:1.0")
 
 
 class TestInstalledPackages:
@@ -180,6 +207,12 @@ class TestContainerOsName:
             self._OS_RELEASE: (0, b"ID=opensuse-leap\nID_LIKE=opensuse\n"),
         })
         assert container_os_name(container) == "opensuse-leap"
+
+    def test_id_is_lowercased(self):
+        container = FakeContainer({
+            self._OS_RELEASE: (0, b"ID=Ubuntu\n"),
+        })
+        assert container_os_name(container) == "ubuntu"
 
     def test_missing_os_release_returns_none(self):
         container = FakeContainer({})

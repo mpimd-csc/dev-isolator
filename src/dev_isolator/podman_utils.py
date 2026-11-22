@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 import podman
+from contextlib import contextmanager
 from .utils import dprint, Verbosity
 
 
@@ -19,6 +20,29 @@ from tree_sitter import Language, Parser
 import tree_sitter_containerfile
 import podman.errors
 import podman
+
+
+@contextmanager
+def short_lived_container(image: str):
+    """Run ``image`` in a short-lived podman container.
+
+    Starts ``image`` detached with ``sleep infinity`` and yields the
+    running container; the container is killed and removed afterwards,
+    also when the body raises.
+
+    Used to inspect an image (its package manager, its ``/etc/os-release``)
+    without leaving a container behind.
+
+    :param image: The image to run, e.g. ``ubuntu:26.04``.
+    """
+    with podman.PodmanClient() as client:
+        container = client.containers.run(image, command=["sleep",
+                                          "infinity"], detach=True)
+        try:
+            yield container
+        finally:
+            container.kill()
+            container.remove(force=True)
 
 
 def replace_from_images(content: str, new_image: str) -> str:

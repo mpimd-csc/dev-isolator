@@ -30,7 +30,7 @@ import os
 from pathlib import Path
 from .base_image import (BaseImage, host_username, packages_install_content)
 from .podman_utils import get_image_id, remove_superseeded_image
-from .package_sync import os_name_from_image
+from .package_sync import image_os_name
 from .utils import dprint, Verbosity, get_verbosity
 from .waitspinner import WaitSpinner
 from tempfile import mkstemp, TemporaryDirectory
@@ -128,9 +128,15 @@ class ContainerImage:
         file_content = str(file_content)
 
         # Packages declared in the ``packages`` section of config.yaml
-        # for the OS being used (see dev_isolator.package_sync).
-        packages = self.config.config_packages().get(
-            os_name_from_image(self.from_image_name), [])
+        # for the OS being used (see dev_isolator.package_sync).  The
+        # OS is read from the base image's /etc/os-release (only when
+        # packages are declared, so a plain build starts no container).
+        packages_by_os = self.config.config_packages()
+        if packages_by_os:
+            packages = packages_by_os.get(
+                image_os_name(self.from_image_name), [])
+        else:
+            packages = []
         if packages:
             dprint(Verbosity.INFO,
                    f"Appending {len(packages)} package(s) from "

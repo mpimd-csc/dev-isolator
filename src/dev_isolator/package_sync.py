@@ -26,10 +26,12 @@ import re
 import sys
 from pathlib import Path
 
+import podman
 import yaml
 
 from .constants import (BUNDLE_DIR, CONFIG_FILE_NAME, CONFIG_VERSION,
                         DEV_ISOLATOR_DIR)
+from .podman_utils import short_lived_container
 from .utils import dprint, Verbosity, search_path
 
 #: Package managers recognized inside the container, in detection
@@ -68,21 +70,31 @@ _PACKAGES_SECTION_COMMENT = (
 )
 
 
-def os_name_from_image(image: str) -> str:
-    """Return the OS name of a container image reference.
+def image_os_name(image: str) -> str | None:
+    """Return the OS name of a container image.
 
-    The repository part of ``image`` (the part after the last ``/``,
-    with any ``:tag`` or ``@digest`` removed) is returned, e.g.
-    ``ubuntu:26.04``, ``docker.io/library/ubuntu:26.04`` and
-    ``localhost:5000/ubuntu`` all map to ``ubuntu``.  For the bundled
-    base images the result matches the ``ID`` of the image's
-    ``/etc/os-release`` (e.g. ``opensuse-leap:16.0`` maps to
-    ``opensuse-leap``).
+    Runs ``image`` in a short-lived podman container (see
+    :func:`dev_isolator.podman_utils.short_lived_container`) and reads
+    the ``ID`` of its ``/etc/os-release`` (see
+    :func:`container_os_name`), e.g. ``ubuntu`` for ``ubuntu:26.04``.
+
+    The image name cannot be used instead, since the distribution may
+    be unclear in the name: a custom image may be named differently
+    than the distribution it contains (or contain a different one
+    than the name suggests).
 
     :param image: The image reference, e.g. ``ubuntu:26.04``.
-    :returns: The OS name, e.g. ``ubuntu``.
+    :returns: The lowercased OS name, e.g. ``ubuntu``, or ``None``
+        when it cannot be determined.
+    :raises RuntimeError: if the podman run or exec fails.
     """
-    return image.rsplit("/", 1)[-1].split(":", 1)[0].split("@", 1)[0]
+    try:
+        with short_lived_container(image) as container:
+            return container_os_name(container)
+    except podman.errors.APIError as e:
+        raise RuntimeError(
+            f"Podman API error while determining the OS of image "
+            f"{image}: {e}") from e
 
 
 def detect_container_package_manager(container) -> str | None:
@@ -149,12 +161,13 @@ def container_os_name(container) -> str | None:
     """Return the OS name of ``container``.
 
     Reads ``/etc/os-release`` inside the running ``container`` and
-    returns its ``ID`` value (e.g. ``ubuntu``, ``fedora`` or
-    ``opensuse-leap``), the same key used by the ``packages`` section
-    of ``config.yaml``.
+    returns its ``ID`` value in lowercase (e.g. ``ubuntu``, ``fedora``
+    or ``opensuse-leap``), the same key used by the ``packages``
+    section of ``config.yaml``.
 
     :param container: A running podman container object.
-    :returns: The OS name, or ``None`` when it cannot be determined.
+    :returns: The lowercased OS name, or ``None`` when it cannot be
+        determined.
     """
     exit_code, output = container.exec_run(
         ["sh", "-c", "cat /etc/os-release 2>/dev/null || true"], demux=True)
@@ -164,7 +177,7 @@ def container_os_name(container) -> str | None:
     if stdout is None:
         return None
     match = _OS_RELEASE_ID_RE.search(stdout.decode(errors="replace"))
-    return match.group(1) if match else None
+    return match.group(1).lower() if match else None
 
 
 def snapshot_installed_packages(container) -> tuple[str, set[str]] | None:
