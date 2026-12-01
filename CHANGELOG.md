@@ -1,5 +1,5 @@
-Version 0.2
-===========
+Version 0.1.1
+=============
 
 * The new ``allow_install`` mode of ``config.yaml`` lets the agent (and
   the user) install software inside the sandbox: the container user gets
