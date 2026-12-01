@@ -1,4 +1,4 @@
-Version 0.1
+Version 0.2
 ===========
 
 * The new ``allow_install`` mode of ``config.yaml`` lets the agent (and
@@ -10,6 +10,10 @@ Version 0.1
   into the image. Updating the section drops every entry but the one of
   the OS actually being used, so the OS-specific package lists do not
   drift apart.
+
+Version 0.1
+===========
+
 * Initial Release, playground for the idea.
 * The container name is suffixed with 8 random characters, so several
   containers of the same project can run in parallel.
