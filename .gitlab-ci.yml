@@ -56,5 +56,5 @@ publish-wheel:
      - |
        bash ./build-wheels.sh
        pip install twine auditwheel
-       TWINE_PASSWORD=${TWINE_PASSWORD} TWINE_USERNAME=${TWINE_USER} python -m twine upload --verbose dist/*.whl
+       python -m twine upload --verbose dist/*.whl
 
