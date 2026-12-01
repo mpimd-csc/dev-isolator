@@ -22,6 +22,8 @@ from .constants import (IMAGE_PREFIX,
                         CONTAINER_NAME_SUFFIX_LENGTH,
                         BUNDLE_DIR)
 from .container_image import ContainerImage
+from .package_sync import (snapshot_installed_packages,
+                           sync_installed_packages)
 from .waitspinner import WaitSpinner
 
 def slugify_path(path: str | os.PathLike) -> str:
@@ -239,6 +241,20 @@ class ContainerDefintion:
                 exec_argv = [interactive_shell]
             else:
                 exec_argv = list(command)
+
+            # Baseline of the installed packages, taken when the
+            # session starts, so the packages installed during the
+            # session can be recorded in config.yaml on exit (the
+            # ``allow_install`` mode).
+            install_snapshot = None
+            if self.config.allow_install():
+                try:
+                    install_snapshot = snapshot_installed_packages(container)
+                except Exception as e:
+                    print(f"Warning: could not inspect the installed "
+                          f"packages of the container: {e}",
+                          file=sys.stderr)
+
             exec_cmd = [
                 "podman", "exec", "-it",
                 "--detach-keys", "",
@@ -254,6 +270,17 @@ class ContainerDefintion:
             dprint(Verbosity.INFO,
                    f"Session in {container_name} exited "
                    f"(exit code: {exit_code})")
+
+            # Record the packages installed during the session in
+            # config.yaml, before the container is shut down.
+            if self.config.allow_install():
+                try:
+                    sync_installed_packages(self.config, container,
+                                            install_snapshot)
+                except Exception as e:
+                    print(f"Warning: could not record the installed "
+                          f"packages in config.yaml: {e}",
+                          file=sys.stderr)
 
             # Shut the container down after the terminal session ends.
             try:

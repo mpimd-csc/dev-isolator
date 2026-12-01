@@ -17,6 +17,21 @@ addons:
   - opencode
   - claude
 
+# Allow installing software inside the container: the container user
+# gets passwordless ``sudo`` and, when a session ends, the packages
+# installed during the session are recorded in the ``packages``
+# section below, so they are installed into the image on the next
+# build.  Only the entry of the OS actually used is kept.
+# allow_install: false
+
+# Package lists per OS (the ``ID`` of the image's /etc/os-release,
+# e.g. ``ubuntu``), installed into the image when it is built.
+# Written and updated by dev-isolator on session exit (see
+# ``allow_install``); only the entry of the OS being used is kept.
+# packages:
+#   ubuntu:
+#     - ninja-build
+
 # Predefined commands, executed inside the container with
 # ``dev-isolator target <name> [args...]`` (a bit like a predefined
 # ``run``).  The command is a jinja2 template in which the extra

@@ -101,8 +101,10 @@ Builds the image of the current project:
   not rebuild it, but addon or `config.yaml` changes do.
 - The project's `Containerfile` (from `<project>/.devisolator/`) must be based
   on that base image and is built from the build context (the directory
-  containing `.devisolator`). The build always ends with `USER <you>` and
-  `WORKDIR /workspace`.
+  containing `.devisolator`). The packages the `packages` section of
+  `config.yaml` declares for the OS being used are installed into the image
+  (see [Installing software](project-configuration.md#installing-software-allow_install-and-packages)).
+  The build always ends with `USER <you>` and `WORKDIR /workspace`.
 - If a previous image carried the same tag but the build produced a different
   image id, the superseded image is removed so no dangling image remains.
 
@@ -142,7 +144,10 @@ Opens an interactive shell inside the container:
    [Run arguments (`run_arguments`)](project-configuration.md#run-arguments-run_arguments)).
 4. Your terminal attaches to a `podman exec -it` session running the shell
    (`bash` by default); leave the session with `exit` or Ctrl-D.
-5. After the session ends, the container is stopped and removed.
+5. After the session ends, the container is stopped and removed. With
+   `allow_install: true` in `config.yaml`, the packages installed during the
+   session are recorded in `config.yaml` first (see
+   [Installing software](project-configuration.md#installing-software-allow_install-and-packages)).
 
 The global `--shell`/`-s` option (see [Command line overview](usage.md#command-line-overview))
 selects the shell started here.

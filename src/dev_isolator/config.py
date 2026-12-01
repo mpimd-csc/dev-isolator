@@ -518,6 +518,70 @@ class Configuration:
             arguments["network_mode"] = "bridge"
         return dict(arguments)
 
+    def allow_install(self) -> bool:
+        """Return whether software may be installed inside the
+           container.
+
+        The ``allow_install`` key of the active ``config.yaml``
+        enables the install mode: the container user gets passwordless
+        ``sudo`` (see the ``allow_install.containerfile.jinja2``
+        template appended to the base image's Containerfile) and, when
+        a session ends, the packages installed during that session are
+        recorded in the ``packages`` section of the project's
+        ``config.yaml`` (see :mod:`dev_isolator.package_sync`), so they
+        are installed into the image on the next build.
+
+        :returns: The value of the ``allow_install`` key, ``False``
+            when it is missing.
+        :raises RuntimeError: if the key is not a boolean.
+        """
+        value = self.yaml_data.get("allow_install", False)
+        if not isinstance(value, bool):
+            raise RuntimeError(f"Invalid config file {self.config_file}: "
+                               "'allow_install' must be a boolean")
+        return value
+
+    def config_packages(self) -> dict[str, list[str]]:
+        """Return the per-OS package lists declared in the active
+           ``config.yaml``.
+
+        The ``packages`` key maps an OS name (the ``ID`` of the image's
+        ``/etc/os-release``, e.g. ``ubuntu``) to the list of packages
+        installed into the image for that OS (see the
+        ``install_packages.containerfile.jinja2`` template appended to
+        the project image's Containerfile).  The section is written and
+        updated by dev-isolator on session exit when ``allow_install``
+        is enabled (see :mod:`dev_isolator.package_sync`); only the
+        entry of the OS actually being used is kept.
+
+        :returns: A dict mapping OS names to their package name lists,
+            or ``{}`` when no packages are declared.
+        :raises RuntimeError: if the ``packages`` key is not a mapping
+            of non-empty string OS names to string lists.
+        """
+        packages = self.yaml_data.get("packages", None)
+        if packages is None:
+            return {}
+        if not isinstance(packages, dict):
+            raise RuntimeError(f"Invalid config file {self.config_file}: "
+                               "'packages' must be a mapping of OS names "
+                               "to package name lists")
+        result: dict[str, list[str]] = {}
+        for os_name, entries in packages.items():
+            if not isinstance(os_name, str) or not os_name:
+                raise RuntimeError(
+                    f"Invalid config file {self.config_file}: "
+                    f"'packages' key {os_name!r} must be a non-empty "
+                    "OS name")
+            if (not isinstance(entries, list)
+                    or not all(isinstance(entry, str) for entry in entries)):
+                raise RuntimeError(
+                    f"Invalid config file {self.config_file}: "
+                    f"'packages' entry '{os_name}' must be a list of "
+                    "package names")
+            result[os_name] = list(entries)
+        return result
+
     def config_targets(self) -> dict[str, str | list[str]]:
         """Return the predefined target commands declared in the
         active ``config.yaml``.

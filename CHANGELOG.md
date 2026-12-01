@@ -1,3 +1,16 @@
+Version 0.2
+===========
+
+* The new ``allow_install`` mode of ``config.yaml`` lets the agent (and
+  the user) install software inside the sandbox: the container user gets
+  passwordless ``sudo``, and when a session ends, the packages installed
+  during that session are recorded in the ``packages`` section of the
+  project's ``config.yaml`` (created when it does not exist yet), keyed
+  by the OS used. On the next build, the recorded packages are installed
+  into the image. Updating the section drops every entry but the one of
+  the OS actually being used, so the OS-specific package lists do not
+  drift apart.
+
 Version 0.1
 ===========
 

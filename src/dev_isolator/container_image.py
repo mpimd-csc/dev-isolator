@@ -28,8 +28,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
 from pathlib import Path
-from .base_image import BaseImage, host_username
+from .base_image import (BaseImage, host_username, packages_install_content)
 from .podman_utils import get_image_id, remove_superseeded_image
+from .package_sync import image_os_name
 from .utils import dprint, Verbosity, get_verbosity
 from .waitspinner import WaitSpinner
 from tempfile import mkstemp, TemporaryDirectory
@@ -101,9 +102,12 @@ class ContainerImage:
         """Write the used Containerfile for the image build.
 
         The used Containerfile starts with the content of the
-        project's ``Containerfile`` and appends the trailing workdir
-        block: a comment marker, the host user as default user (same
-        username as on the host, see
+        project's ``Containerfile``, appends the package install block
+        for the packages the ``packages`` section of ``config.yaml``
+        declares for the OS being used (see
+        :mod:`dev_isolator.package_sync`) and then the trailing
+        workdir block: a comment marker, the host user as default user
+        (same username as on the host, see
         :func:`dev_isolator.base_image.host_username`) and
         ``WORKDIR /workspace``. At ``Verbosity.TRACE`` the content is
         printed to stdout.
@@ -122,6 +126,25 @@ class ContainerImage:
         file_content = replace_from_images(file_content,
                                            self.base_image_name)
         file_content = str(file_content)
+
+        # Packages declared in the ``packages`` section of config.yaml
+        # for the OS being used (see dev_isolator.package_sync).  The
+        # OS is read from the base image's /etc/os-release (only when
+        # packages are declared, so a plain build starts no container).
+        packages_by_os = self.config.config_packages()
+        if packages_by_os:
+            packages = packages_by_os.get(
+                image_os_name(self.from_image_name), [])
+        else:
+            packages = []
+        if packages:
+            dprint(Verbosity.INFO,
+                   f"Appending {len(packages)} package(s) from "
+                   "config.yaml to the Containerfile")
+            file_content += "\n\n# --- packages from config.yaml ---\n"
+            file_content += packages_install_content(packages)
+            file_content = file_content.rstrip("\n") + "\n"
+
         file_content += "\n\n# --- workdir ---\n"
         file_content += f"USER {host_username()}\n"
         file_content += "WORKDIR /workspace\n"

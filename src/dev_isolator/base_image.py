@@ -27,8 +27,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 """
 
 from pathlib import Path
+from .package_sync import detect_container_package_manager
 from .podman_utils import (get_image_id, remove_superseeded_image,
-                           replace_from_images)
+                           replace_from_images, short_lived_container)
 from .utils import dprint, Verbosity, get_verbosity
 from .constants import BUNDLE_DIR, TEMPLATES_DIR
 from .waitspinner import WaitSpinner
@@ -48,9 +49,11 @@ from tempfile import mkstemp, TemporaryDirectory
 def detect_package_manager(image: str) -> str | None:
     """Detect the package manager available in a container image.
 
-    Runs ``image`` in a short-lived podman container and checks for
-    ``apt``, ``dnf``, ``zypper`` and ``pacman`` (in that order). The
-    container is removed again afterwards.
+    Runs ``image`` in a short-lived podman container (see
+    :func:`dev_isolator.podman_utils.short_lived_container`) and
+    checks it for the package managers of
+    :data:`dev_isolator.package_sync.PACKAGE_MANAGERS` (see
+    :func:`detect_container_package_manager`).
 
     :param image: The image to run, e.g. ``ubuntu:26.04``.
     :returns: The name of the first package manager found
@@ -58,23 +61,13 @@ def detect_package_manager(image: str) -> str | None:
         when none of them is available.
     :raises RuntimeError: if the podman run or exec fails.
     """
-    package_managers = ("apt", "dnf", "zypper", "pacman")
     try:
         with WaitSpinner(f"Detecting package manager for {image}") as spinner:
-            with podman.PodmanClient() as client:
-                container = client.containers.run(image, command=["sleep",
-                                                  "infinity"], detach=True)
-                try:
-                    for pm in package_managers:
-                        exit_code, _ = container.exec_run(
-                            ["sh", "-c", f"command -v {pm}"])
-                        if exit_code == 0:
-                            spinner.set_text(f"-- Package Manager: {pm}")
-                            return pm
-                    return None
-                finally:
-                    container.kill()
-                    container.remove(force=True)
+            with short_lived_container(image) as container:
+                package_manager = detect_container_package_manager(container)
+                if package_manager:
+                    spinner.set_text(f"-- Package Manager: {package_manager}")
+                return package_manager
     except podman.errors.APIError as e:
         raise RuntimeError(
             f"Podman API error while detecting the package manager "
@@ -132,6 +125,42 @@ def _add_user_template() -> jinja2.Template:
     """Return the (cached) jinja2 template for the add user block."""
     return _jinja_environment().get_template(
         "add_user.containerfile.jinja2")
+
+
+@lru_cache(maxsize=1)
+def _allow_install_template() -> jinja2.Template:
+    """Return the (cached) jinja2 template for the passwordless sudo
+       block (``allow_install``)."""
+    return _jinja_environment().get_template(
+        "allow_install.containerfile.jinja2")
+
+
+@lru_cache(maxsize=1)
+def _install_packages_template() -> jinja2.Template:
+    """Return the (cached) jinja2 template for the package install
+       block (the ``packages`` section of ``config.yaml``)."""
+    return _jinja_environment().get_template(
+        "install_packages.containerfile.jinja2")
+
+
+def packages_install_content(packages, username=None) -> str:
+    """Return the Containerfile instructions installing ``packages``.
+
+    Renders the ``install_packages.containerfile.jinja2`` template
+    shipped with dev-isolator (see :const:`TEMPLATES_DIR`): a
+    ``USER root`` switch, one ``RUN`` installing the packages with
+    whichever of ``apt``, ``dnf``, ``zypper`` or ``pacman`` is
+    available, and the ``USER`` switch back to the container user.
+
+    :param packages: The package names to install.
+    :param username: Username to re-assert after the install (see
+        :func:`host_username` when ``None``).
+    :returns: The rendered Containerfile content.
+    """
+    if username is None:
+        username = host_username()
+    return _install_packages_template().render(
+        username=username, packages=list(packages))
 
 
 class BaseImage:
@@ -426,4 +455,10 @@ class BaseImage:
             template = _jinja_environment().from_string(
                 addon.read_text(encoding="utf-8"))
             text += render_template(template).rstrip("\n") + "\n"
+        if self.config is not None and self.config.allow_install():
+            dprint(Verbosity.INFO,
+                   "Appending passwordless sudo block (allow_install)")
+            text += ("\n\n# --- appended: allow_install "
+                     "(passwordless sudo) ---\n")
+            text += render_template(_allow_install_template())
         return text
