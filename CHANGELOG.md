@@ -1,5 +1,5 @@
-Version 0.2
-===========
+Version 0.1.3
+=============
 
 * The new ``image_name`` key of ``config.yaml`` fixes the project part
   of the image name (``dev-isolator:<image_name>--<tag>``) instead of
