@@ -25,7 +25,7 @@ from .constants import (ADDON_FILE_PREFIX, ADDON_FILE_SUFFIX,
 import yaml
 import importlib.util
 
-from .utils import Verbosity, dprint
+from .utils import Verbosity, dprint, slugify_path
 
 ENV_REFERENCE_PATTERN = re.compile(r"ENV\[(\w+)\]")
 # Sentinel marking a not-yet-computed cached value.
@@ -628,6 +628,45 @@ class Configuration:
                     f"'targets' entry '{name}' must be a command string "
                     "or a list of command strings")
         return result
+
+    def image_name(self) -> str | None:
+        """Return the fixed project image name declared in the active
+           ``config.yaml``.
+
+        The ``image_name`` key fixes the project part of the image
+        name (``dev-isolator:<image_name>--<tag>``) instead of deriving
+        it from the slug of the current working directory (see
+        :meth:`dev_isolator.container_manager.ContainerDefintion.
+        image_name`), so checkouts of the same project at different
+        locations share one image instead of rebuilding it per
+        location.
+
+        The value is slugified like a project path (see
+        :func:`dev_isolator.utils.slugify_path`), so it forms a valid
+        part of an image tag; the ``dev-isolator:`` repository prefix
+        and the ``--<tag>`` suffix of the tag variants are added by
+        dev-isolator and cannot be part of the value.
+
+        :returns: The slugified image name, or ``None`` when the key
+            is missing (the default: derive the name from the path).
+        :raises RuntimeError: if the key is not a non-empty string or
+            contains no alphanumeric characters.
+        """
+        name = self.yaml_data.get("image_name", None)
+        if name is None:
+            return None
+        if not isinstance(name, str) or not name.strip():
+            raise RuntimeError(f"Invalid config file {self.config_file}: "
+                               "'image_name' must be a non-empty string")
+        slug = slugify_path(name)
+        if not slug:
+            raise RuntimeError(
+                f"Invalid config file {self.config_file}: "
+                f"'image_name' {name!r} contains no alphanumeric "
+                "characters")
+        dprint(Verbosity.DEBUG,
+               f"Fixed image name from {self.config_file}: {slug}")
+        return slug
 
     def build_get_local_context(self):
         build = self.yaml_data.get("build", {})

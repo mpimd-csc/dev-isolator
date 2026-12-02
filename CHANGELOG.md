@@ -1,3 +1,14 @@
+Version 0.2
+===========
+
+* The new ``image_name`` key of ``config.yaml`` fixes the project part
+  of the image name (``dev-isolator:<image_name>--<tag>``) instead of
+  deriving it from the slugified project path. Checkouts of the same
+  project at different locations (or a moved project directory) then
+  share one image and its build cache instead of rebuilding it per
+  location. ``clean --local`` matches the image and its containers by
+  the fixed name, independent of the current path.
+
 Version 0.1.2
 =============
 
