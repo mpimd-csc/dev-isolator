@@ -4,7 +4,9 @@ dev-isolator manages a per-project, podman based development
 environment.  For every project that contains a ``.devisolator``
 directory (holding a ``Containerfile`` and optional addon
 configuration) it builds an image named
-``dev-isolator:<slug_of_the_project_path>--<tag>`` and runs commands inside a
+``dev-isolator:<slug_of_the_project_path>--<tag>`` (or
+``dev-isolator:<image_name>--<tag>`` when the ``image_name`` key of
+``config.yaml`` is set) and runs commands inside a
 container created from it, with the project directory mounted at
 ``/workspace``.  This keeps build tools, caches and dependencies isolated
 from the host while the sources stay in place.

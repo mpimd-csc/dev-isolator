@@ -4,6 +4,7 @@
 
 - [Addon configuration (`config.<addon>.yaml`)](#addon-configuration-configaddonyaml)
 - [Installing software (`allow_install` and `packages`)](#installing-software-allow_install-and-packages)
+- [Fixed image name (`image_name`)](#fixed-image-name-image_name)
 - [Run arguments (`run_arguments`)](#run-arguments-run_arguments)
 
 The configuration of a containerized dev environment lives in the `.devisolator`
@@ -11,14 +12,15 @@ directory of your project:
 
 - `Containerfile`: the base image definition (see [Base images](base-images.md#base-images)).
 - `config.yaml`: the enabled addons and container settings. Besides `addons`, it
-  can also declare `environment` variables, additional `volumes`, build options
-  and `run_arguments` for the container (see
+  can also declare `image_name`, `environment` variables, additional `volumes`,
+  build options and `run_arguments` for the container (see
   [Run arguments (`run_arguments`)](project-configuration.md#run-arguments-run_arguments)):
 
   ```yaml
   addons:
     - opencode
     - claude
+  image_name: my-project
   environment:
     - OMP_NUM_THREADS
     - PYTHONDONTWRITEBYTECODE=1
@@ -140,6 +142,29 @@ OS, which then records the working name itself).
 The `packages` section is also honored without `allow_install` — the packages
 are installed at build time, but sessions cannot install anything themselves.
 `allow_install` defaults to `false`, `packages` to an empty mapping.
+
+### Fixed image name (`image_name`)
+
+By default, the project image is named
+`dev-isolator:<slug_of_the_project_path>--<tag>`: its name part is the
+slugified absolute path of the project directory. Every location of the
+project on disk therefore gets its own image, and moving the project (or
+cloning it to another path) rebuilds the image from scratch.
+
+The optional `image_name` key of `config.yaml` fixes that name part:
+
+```yaml
+image_name: my-project
+```
+
+With it, the image is named `dev-isolator:my-project--<tag>` no matter where
+the project lives, so different checkouts (or a moved directory) of the same
+project share one image and its build cache. The value is slugified like a
+project path (every character outside `a-zA-Z0-9` becomes `-`); it must not
+contain the `dev-isolator:` repository prefix or the `--<tag>` suffix — both
+are added by dev-isolator, and each sub-configuration (see the `--config`
+option) keeps its own tag. `clean --local` removes the image (and its
+containers) of the fixed name, again independent of the current path.
 
 ### Run arguments (`run_arguments`)
 

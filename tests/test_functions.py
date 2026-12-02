@@ -1623,6 +1623,123 @@ class TestCleanRemovesMatchingContainers:
         assert container.events == [("stop", 10), ("remove",)]
 
 
+class TestFixedImageName:
+    """Test the ``image_name`` key of config.yaml, which fixes the
+       project part of the image and container names.
+
+    Without the key, the names derive from the slug of the current
+    working directory; with it, every location of the same project
+    shares one image (and its build cache).
+    """
+
+    @pytest.fixture
+    def project(self, tmp_path: Path):
+        """A project whose config.yaml fixes the image name."""
+        config_dir = tmp_path / ".devisolator"
+        config_dir.mkdir()
+        container_file = config_dir / "Containerfile"
+        container_file.write_text(
+            "FROM ubuntu:26.04\n")
+        config_file = config_dir / "config.yaml"
+        config_file.write_text(
+            "version: 0.1\nimage_name: my-shared-project\n")
+        config = make_configuration(config_file, [config_dir])
+        return ContainerDefintion(tmp_path, container_file, config)
+
+    def test_config_without_image_name_returns_none(self, tmp_path: Path):
+        """Without the key, the image name keeps being derived from
+        the project path."""
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("version: 0.1\n")
+        config = make_configuration(config_file, [])
+        assert config.image_name() is None
+
+    def test_image_name_is_read_and_slugified(self, tmp_path: Path):
+        """The value of the key is returned, slugified like a project
+        path."""
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("version: 0.1\nimage_name: My Project\n")
+        config = make_configuration(config_file, [])
+        assert config.image_name() == "my-project"
+
+    def test_non_string_image_name_raises(self, tmp_path: Path):
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("version: 0.1\nimage_name: 42\n")
+        config = make_configuration(config_file, [])
+        with pytest.raises(RuntimeError, match="image_name"):
+            config.image_name()
+
+    def test_alphanumericless_image_name_raises(self, tmp_path: Path):
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text("version: 0.1\nimage_name: '!!!'\n")
+        config = make_configuration(config_file, [])
+        with pytest.raises(RuntimeError, match="image_name"):
+            config.image_name()
+
+    def test_image_name_is_used(self, project):
+        """The fixed name replaces the path slug in the image name."""
+        assert project.image_name() \
+            == "dev-isolator:my-shared-project--default"
+
+    def test_container_names_use_the_fixed_name(self, project):
+        """Container names keep matching the image name, with the
+        fixed name as project part."""
+        assert project.container_name_prefix() \
+            == "dev-isolator:my-shared-project--default".replace(":", "-")
+        assert project.project_container_name_prefix() \
+            == "dev-isolator-my-shared-project"
+
+    @pytest.fixture
+    def containers(self):
+        """The fake containers manager capturing the removals."""
+        return FakeCleanContainers()
+
+    @pytest.fixture
+    def install_client(self, containers, monkeypatch):
+        """Return a function patching PodmanClient to serve the fake
+        containers together with given fake images."""
+
+        def install(images):
+            monkeypatch.setattr(
+                "dev_isolator.container_manager.podman.PodmanClient",
+                lambda: FakeRunClient(images, containers))
+            return images
+
+        return install
+
+    def test_clean_local_matches_image_from_other_location(
+            self, project, monkeypatch, containers, install_client):
+        """clean --local finds the image of the fixed name even when
+        the current working directory is a different location of the
+        project (whose path slug would name another image)."""
+        other_location = project.context_dir / "other-location"
+        other_location.mkdir()
+        monkeypatch.chdir(other_location)
+        images = install_client(FakeImages())
+        images.existing["dev-isolator:my-shared-project"] = FakeImage(
+            id="sha256:abc123", tags=["dev-isolator:my-shared-project"])
+        monkeypatch.setattr(
+            "dev_isolator.utils.VERBOSITY", Verbosity.ERROR)
+
+        project.clean_local_images()
+
+        assert images.removed == [("sha256:abc123", True)]
+
+    def test_clean_local_leaves_other_projects_alone(
+            self, project, monkeypatch, containers, install_client):
+        """clean --local does not touch images of projects whose fixed
+        name only shares a prefix."""
+        images = install_client(FakeImages())
+        images.existing["dev-isolator:my-shared-project-2"] = FakeImage(
+            id="sha256:def456", tags=["dev-isolator:my-shared-project-2"])
+        monkeypatch.setattr(
+            "dev_isolator.utils.VERBOSITY", Verbosity.ERROR)
+
+        project.clean_local_images()
+
+        assert images.removed == []
+
+
 class TestInitBase:
     """di init matches the ``--base`` value exactly against the
     bundled base images (the ``DI_BASE`` values of the bundled base

@@ -10,14 +10,13 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 import os
 import random
-import re
 import string
 import subprocess
 import sys
 import time
 import podman.errors
 from pathlib import Path
-from .utils import dprint, Verbosity
+from .utils import dprint, Verbosity, slugify_path
 from .constants import (IMAGE_PREFIX,
                         CONTAINER_NAME_SUFFIX_LENGTH,
                         BUNDLE_DIR)
@@ -26,17 +25,6 @@ from .package_sync import (snapshot_installed_packages,
                            sync_installed_packages)
 from .waitspinner import WaitSpinner
 
-def slugify_path(path: str | os.PathLike) -> str:
-    """Return a slug (e.g. ``my-project``) suitable
-       for a container name/tag.
-
-    Replaces every character outside ``[a-zA-Z0-9]`` with ``-``,
-    collapses runs of such characters, strips leading/trailing ``-``
-    and lowercases the result.
-    """
-    text = str(path)
-    return re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
-
 
 class ContainerDefintion:
     """Define, build and run the dev-isolator container for a project.
@@ -44,8 +32,9 @@ class ContainerDefintion:
     By default the ``Containerfile`` and build context shipped with
     dev-isolator are used; both can be overridden through the
     constructor. The image name and container name are derived from
-    the slug of the current working directory (see
-    :func:`slugify_path`).
+    the ``image_name`` of the active ``config.yaml`` when it is set,
+    otherwise from the slug of the current working directory (see
+    :meth:`project_slug` and :func:`slugify_path`).
 
     When the base image is built (see
     :class:`dev_isolator.base_image.BaseImage`), every
@@ -389,21 +378,19 @@ class ContainerDefintion:
             == IMAGE_PREFIX
             for tag in image.tags or [])
 
-    @staticmethod
-    def _is_devisolator_local_image(image) -> bool:
+    def _is_devisolator_local_image(self, image) -> bool:
         """Return whether ``image`` is a dev-isolator image of the
            current project.
 
         Like :meth:`_is_devisolator_image`, but limited to the current
-        working directory: an image counts when one of its tags names
-        the ``dev-isolator:<slug>`` repository of the current path,
-        for example ``dev-isolator:my-project``
+        project: an image counts when one of its tags names the
+        ``dev-isolator:<project_slug>`` repository of the project (see
+        :meth:`project_slug`), for example ``dev-isolator:my-project``
         or ``dev-isolator:my-project--default`` (optionally prefixed by
-        a registry). A different project whose
-        slug only shares a prefix (e.g. ``my-project-2``) does not
-        match.
+        a registry). A different project whose slug only shares a
+        prefix (e.g. ``my-project-2``) does not match.
         """
-        prefix = f"{IMAGE_PREFIX}:{ContainerDefintion.current_path_slug()}"
+        prefix = f"{IMAGE_PREFIX}:{self.project_slug()}"
         return any(
             repo_tag == prefix or repo_tag.startswith(prefix + "--")
             for repo_tag in (
@@ -494,20 +481,43 @@ class ContainerDefintion:
                 print(f"Warning: could not remove container "
                       f"{name}: {e}", file=sys.stderr)
 
+    def project_slug(self) -> str:
+        """Return the project part of the image and container names.
+
+        The ``image_name`` key of the active ``config.yaml`` fixes it
+        (see :meth:`dev_isolator.config.Configuration.image_name`), so
+        checkouts of the same project at different locations share one
+        image; without that key, the slug of the current working
+        directory is used (see :meth:`current_path_slug`).
+        """
+        fixed_name = self.config.image_name()
+        if fixed_name:
+            return fixed_name
+        return self.current_path_slug()
+
     def image_name(self) -> str:
         """Return the image name
-           ``dev-isolator:<slug_of_the_current_path>--<tag>``."""
-        return f"{IMAGE_PREFIX}:{self.current_path_slug()}--{self.tag}"
+           ``dev-isolator:<project_slug>--<tag>``.
+
+        The project slug is the ``image_name`` of the active
+        ``config.yaml`` when set, otherwise the slug of the current
+        working directory (see :meth:`project_slug`).
+        """
+        return f"{IMAGE_PREFIX}:{self.project_slug()}--{self.tag}"
 
     def project_container_name_prefix(self) -> str:
         """Return the container name prefix shared by every tag
            variant of the current project
-           ``dev-isolator-<slug_of_the_current_path>``.
+           ``dev-isolator-<project_slug>``.
+
+        The project slug is the ``image_name`` of the active
+        ``config.yaml`` when set, otherwise the slug of the current
+        working directory (see :meth:`project_slug`).
 
         Used by ``clean --local`` to find the containers of all tag
         variants of the project (see :meth:`clean_local_images`).
         """
-        return f"{IMAGE_PREFIX}-{self.current_path_slug()}"
+        return f"{IMAGE_PREFIX}-{self.project_slug()}"
 
     def container_name_prefix(self) -> str:
         """Return the container name prefix shared by all containers

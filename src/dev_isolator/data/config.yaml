@@ -12,6 +12,12 @@ build:
   # Pass the nocache flag to the build process. If set to true, the build process does not cache anything.
   nocache: false
 
+# Fix the project part of the image name instead of deriving it from
+# the project's path, so checkouts of the same project at different
+# locations share one image (dev-isolator:<image_name>--<tag>) and no
+# rebuild is needed when the project moves or is cloned elsewhere.
+# image_name: my-project
+
 # List of addons to be enabled in the abse image
 addons:
   - opencode

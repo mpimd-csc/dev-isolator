@@ -8,8 +8,22 @@ under certain conditions; see LICENSE for details.
 SPDX-License-Identifier: GPL-3.0-or-later
 """
 
+import os
+import re
 from pathlib import Path
 from enum import IntEnum
+
+
+def slugify_path(path: str | os.PathLike) -> str:
+    """Return a slug (e.g. ``my-project``) suitable
+       for a container name/tag.
+
+    Replaces every character outside ``[a-zA-Z0-9]`` with ``-``,
+    collapses runs of such characters, strips leading/trailing ``-``
+    and lowercases the result.
+    """
+    text = str(path)
+    return re.sub(r"[^a-zA-Z0-9]+", "-", text).strip("-").lower()
 
 
 class Verbosity(IntEnum):
